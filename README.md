@@ -46,12 +46,13 @@ FNOS HTTP 服务（127.0.0.1:9018）
 | Android | arm64-v8a | `fnp2p-android-arm64-v8a.aar` |
 | Android | armeabi-v7a | `fnp2p-android-armeabi-v7a.aar` |
 | Android | x86_64 | `fnp2p-android-x86_64.aar` |
+| Android | arm64-v8a、armeabi-v7a、x86_64 | `fnp2p-android-universal.aar`（单份 Java API + 三种 ABI 原生库） |
 | iOS | iOS 设备与模拟器 | `fnp2p-ios.xcframework.zip` |
 | Windows | amd64、arm64 | `fnp2p-windows-amd64.exe`、`fnp2p-windows-arm64.exe` |
 | Linux | amd64、arm64、arm | `fnp2p-linux-amd64`、`fnp2p-linux-arm64`、`fnp2p-linux-arm` |
 | macOS | amd64、arm64 | `fnp2p-darwin-amd64`、`fnp2p-darwin-arm64` |
 
-Android 使用 gomobile 生成 AAR，绑定 API 级别为 27；iOS XCFramework 同时包含设备和模拟器切片，最低构建目标为 iOS 15.0。
+Android 使用 gomobile 生成 AAR，绑定 API 级别为 27；除独立 ABI AAR 外，还提供包含三种 ABI 原生库的通用 AAR，供需要一次性集成全部 ABI 的应用使用。iOS XCFramework 同时包含设备和模拟器切片，最低构建目标为 iOS 15.0。
 
 ## 在 FeiNiuMusic 中集成
 
@@ -288,6 +289,7 @@ go run ./tools/build -target ios
 
 | 平台 / 架构 | Release 附件 | FeiNiuMusic 项目存放路径 |
 | --- | --- | --- |
+| Android 全部 ABI | `fnp2p-android-universal.aar` | `native/p2p/fnp2p-android-universal.aar` |
 | Android arm64-v8a | `fnp2p-android-arm64-v8a.aar` | `native/p2p/fnp2p-android-arm64-v8a.aar` |
 | Android armeabi-v7a | `fnp2p-android-armeabi-v7a.aar` | `native/p2p/fnp2p-android-armeabi-v7a.aar` |
 | Android x86_64 | `fnp2p-android-x86_64.aar` | `native/p2p/fnp2p-android-x86_64.aar` |
