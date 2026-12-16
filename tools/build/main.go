@@ -81,26 +81,25 @@ func main() {
 	out, err = filepath.Abs(out)
 	check(err)
 	defer func() {
-		if *app == "" {
-			return
+		destination := out
+		if *app != "" {
+			appRoot, err := filepath.Abs(*app)
+			check(err)
+			if _, err := os.Stat(filepath.Join(appRoot, "pubspec.yaml")); err != nil {
+				check(fmt.Errorf("invalid app root: %w", err))
+			}
+			switch *target {
+			case "android":
+				destination = filepath.Join(appRoot, "native/p2p/android/fnp2p.aar")
+			case "ios":
+				destination = filepath.Join(appRoot, "native/p2p/apple/Fnp2p.xcframework")
+			default:
+				destination = filepath.Join(appRoot, "native/p2p/bin", *goos+"_"+*goarch, helperName)
+			}
+			check(copyArtifact(out, destination))
+			fmt.Println("Installed P2P artifact:", destination)
 		}
-		appRoot, err := filepath.Abs(*app)
-		check(err)
-		if _, err := os.Stat(filepath.Join(appRoot, "pubspec.yaml")); err != nil {
-			check(fmt.Errorf("invalid app root: %w", err))
-		}
-		var destination string
-		switch *target {
-		case "android":
-			destination = filepath.Join(appRoot, "native/p2p/android/fnp2p.aar")
-		case "ios":
-			destination = filepath.Join(appRoot, "native/p2p/apple/Fnp2p.xcframework")
-		default:
-			destination = filepath.Join(appRoot, "native/p2p/bin", *goos+"_"+*goarch, helperName)
-		}
-		check(copyArtifact(out, destination))
 		check(writeManifest(root, destination, *target, *goos, *goarch, *androidABIs))
-		fmt.Println("Installed P2P artifact:", destination)
 	}()
 	if fresh(root, out) {
 		fmt.Println("P2P artifact is current:", out)

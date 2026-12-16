@@ -63,7 +63,11 @@ Build each target here when the shared Go source changes, then export the corres
 
 The app repository ignores every compiled P2P artifact. The files installed by `-app` are local build inputs for the current checkout, not files to commit. Keep the app's Git history free of AARs, executables, and XCFrameworks.
 
-Tag releases in this project and attach target-specific artifacts plus the matching manifest in `dist/manifests` such as `android_arm64.json`, `desktop_windows_amd64.json`, or `ios.json`. The app release pipeline should download the artifact set for a pinned core version, verify its SHA-256 hashes, and then run the normal Flutter build. Each shipped app bundle contains only the helper or framework for its own platform. This keeps updates to the Go core independent from updates to the Flutter app.
+Every push to `main` runs `.github/workflows/release.yml`. GitHub Actions builds Android, iOS, and all six desktop helpers, adds the SHA-256 manifests, and publishes every file to one Release page. The same page also has `FeiNiuMusicP2PCore-<version>-all.zip`, containing the complete artifact set and `SHA256SUMS`, for one-step developer downloads.
+
+Release assets use flat, predictable names: `fnp2p-android-arm64-v8a.aar`, `fnp2p-ios.xcframework.zip`, and `fnp2p-{windows,linux,darwin}-{amd64,arm64}` with an `.exe` suffix on Windows. The app's `tool/fetch_p2p_core.dart` queries `/releases/latest`, verifies SHA-256 against the release checksums, and installs only the artifact needed by the current platform. Local copies are cached and ignored by Git. Android, Windows, Linux, macOS, and iOS build hooks invoke this fetch automatically.
+
+The app therefore consumes the latest successful core release without storing binaries in Git. Each shipped app bundle contains only the helper or framework for its own platform. Updates to the Go core stay independent from updates to the Flutter app.
 
 ## Bounded connection behavior
 

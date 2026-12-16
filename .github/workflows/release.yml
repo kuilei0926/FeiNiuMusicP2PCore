@@ -1,0 +1,115 @@
+name: Build and release P2P artifacts
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: p2p-release
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ github.event.inputs.version || format('v0.1.{0}', github.run_number) }}
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.1'
+          cache: true
+      - uses: android-actions/setup-android@v3
+      - name: Build arm64 AAR
+        shell: bash
+        run: |
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "ndk;28.2.13676358" >/dev/null
+          go run ./tools/build -target android -sdk "$sdk" -ndk "$sdk/ndk/28.2.13676358" -out dist/release/fnp2p-android-arm64-v8a.aar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          if-no-files-found: error
+          path: |
+            dist/release/fnp2p-android-arm64-v8a.aar
+            dist/manifests/android_arm64.json
+
+  desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.1'
+          cache: true
+      - name: Cross compile desktop helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          for spec in windows:amd64 windows:arm64 linux:amd64 linux:arm64 darwin:amd64 darwin:arm64; do
+            os="${spec%%:*}"
+            arch="${spec##*:}"
+            ext=""
+            if [ "$os" = "windows" ]; then ext=".exe"; fi
+            go run ./tools/build -target desktop -os "$os" -arch "$arch" -out "dist/release/fnp2p-${os}-${arch}${ext}"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop
+          if-no-files-found: error
+          path: |
+            dist/release/fnp2p-*
+            dist/manifests/desktop_*.json
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.1'
+          cache: true
+      - name: Build iOS XCFramework
+        run: |
+          go run ./tools/build -target ios -out dist/release/Fnp2p.xcframework
+          ditto -c -k --keepParent dist/release/Fnp2p.xcframework dist/release/fnp2p-ios.xcframework.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          if-no-files-found: error
+          path: |
+            dist/release/fnp2p-ios.xcframework.zip
+            dist/manifests/ios.json
+
+  release:
+    needs: [android, desktop, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Create checksums and one download bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          find . -maxdepth 1 -type f ! -name SHA256SUMS ! -name 'FeiNiuMusicP2PCore-*-all.zip' -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS
+          zip -q -r "FeiNiuMusicP2PCore-${VERSION}-all.zip" . -x 'FeiNiuMusicP2PCore-*-all.zip'
+          cat SHA256SUMS
+      - name: Publish latest GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$VERSION" release-assets/* \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "FeiNiuMusicP2PCore $VERSION" \
+            --notes "Automated build from ${{ github.sha }}. All platform artifacts are in this release; download FeiNiuMusicP2PCore-${VERSION}-all.zip for the complete set." \
+            --latest
