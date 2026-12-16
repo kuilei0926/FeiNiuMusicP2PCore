@@ -17,12 +17,13 @@ type startResult struct {
 
 func main() {
 	fnID := flag.String("fnid", "", "FNID")
+	listenAddress := flag.String("listen", "127.0.0.1", "HTTP proxy listen address: 127.0.0.1 or 0.0.0.0")
 	flag.Parse()
 	tunnel := fnp2p.NewTunnel()
 	defer tunnel.Stop()
 	started := make(chan startResult, 1)
 	go func() {
-		url, err := tunnel.Start(*fnID)
+		url, err := tunnel.StartWithListenAddress(*fnID, *listenAddress)
 		started <- startResult{url: url, err: err}
 	}()
 

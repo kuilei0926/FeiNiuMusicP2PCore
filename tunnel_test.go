@@ -218,3 +218,28 @@ func TestLiveTunnel(t *testing.T) {
 		t.Fatal("proxy still accepts requests after Stop")
 	}
 }
+
+
+func TestListenProxyCanBindAllIPv4Interfaces(t *testing.T) {
+	listener, err := listenProxy(0, "0.0.0.0")
+	if err != nil { t.Fatal(err) }
+	defer listener.Close()
+	if !listener.Addr().(*net.TCPAddr).IP.Equal(net.IPv4zero) {
+		t.Fatalf("listener bound to %s, want all IPv4 interfaces", listener.Addr())
+	}
+}
+
+func TestListenProxyRejectsUnsupportedAddress(t *testing.T) {
+	if _, err := listenProxy(0, "::"); err == nil {
+		t.Fatal("accepted unsupported listen address")
+	}
+}
+
+func TestListenLoopbackProxyRemainsLoopbackByDefault(t *testing.T) {
+	listener, err := listenLoopbackProxy(0)
+	if err != nil { t.Fatal(err) }
+	defer listener.Close()
+	if !listener.Addr().(*net.TCPAddr).IP.Equal(net.ParseIP("127.0.0.1")) {
+		t.Fatalf("listener bound to %s, want loopback", listener.Addr())
+	}
+}

@@ -11,6 +11,11 @@ var tunnel *fnp2p.Tunnel
 
 // Start starts the common Go engine. The JSON API is identical on both mobile platforms.
 func Start(fnID string) string {
+	return StartWithListenAddress(fnID, "127.0.0.1")
+}
+
+// StartWithListenAddress starts the proxy on loopback or all IPv4 interfaces.
+func StartWithListenAddress(fnID, listenAddress string) string {
 	mu.Lock()
 	if tunnel != nil {
 		tunnel.Stop()
@@ -18,7 +23,7 @@ func Start(fnID string) string {
 	current := fnp2p.NewTunnel()
 	tunnel = current
 	mu.Unlock()
-	url, err := current.Start(fnID)
+	url, err := current.StartWithListenAddress(fnID, listenAddress)
 	if err != nil {
 		status := json.RawMessage(current.StatusJSON())
 		current.Stop()
