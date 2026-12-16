@@ -3,14 +3,13 @@ name: Build and release P2P artifacts
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
     branches: [main]
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (default: v0.1.<run number>)"
-        required: false
+        description: "正式版本号（格式：v主版本.次版本.修订版本，例如 v1.2.3）"
+        required: true
         type: string
 
 permissions:
@@ -21,8 +20,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  VERSION: ${{ inputs.version || (github.ref_type == 'tag' && github.ref_name) || format('v0.1.0-dev.{0}', github.run_number) }}
-  FNP2P_VERSION: ${{ inputs.version || (github.ref_type == 'tag' && github.ref_name) || format('v0.1.0-dev.{0}', github.run_number) }}
+  VERSION: ${{ inputs.version || format('v0.1.0-dev.{0}', github.run_number) }}
+  FNP2P_VERSION: ${{ inputs.version || format('v0.1.0-dev.{0}', github.run_number) }}
 
 jobs:
   test:
@@ -64,7 +63,7 @@ jobs:
           name: android
           if-no-files-found: error
           path: |
-            dist/release/fnp2p-android-*.aar
+            dist/release/fnp2p-*.aar
             dist/manifests/android_*.json
 
   desktop:
@@ -119,10 +118,25 @@ jobs:
             dist/manifests/ios.json
 
   release:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     needs: [android, desktop, ios]
     runs-on: ubuntu-latest
     steps:
+      - name: Validate release version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            if [[ ! "$VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              echo "正式版本号必须符合 vMAJOR.MINOR.PATCH，例如 v1.2.3" >&2
+              exit 1
+            fi
+          else
+            if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$ ]]; then
+              echo "CI 测试版版本号格式错误：$VERSION" >&2
+              exit 1
+            fi
+          fi
       - uses: actions/download-artifact@v4
         with:
           path: release-assets
@@ -143,11 +157,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          notes="Automated build from ${{ github.sha }}. Android, iOS, Windows, Linux and macOS artifacts are included. Download the -all.zip bundle for the complete artifact set."
           if gh release view "$VERSION" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload "$VERSION" publish-assets/* --repo "${{ github.repository }}" --clobber
-            gh release edit "$VERSION" --repo "${{ github.repository }}" --title "FeiNiuMusicP2PCore $VERSION" --notes "$notes"
-          elif [[ "$VERSION" == *-* ]]; then
+            echo "Release $VERSION 已存在，拒绝覆盖，避免误替换已发布版本。" >&2
+            exit 1
+          fi
+          notes="Automated multi-platform build from ${{ github.sha }}. Android, iOS, Windows, Linux and macOS artifacts are included. Download the -all.zip bundle for the complete artifact set."
+          if [[ "${{ github.event_name }}" == "push" ]]; then
             gh release create "$VERSION" publish-assets/* --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "FeiNiuMusicP2PCore $VERSION" --notes "$notes" --prerelease
           else
             gh release create "$VERSION" publish-assets/* --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "FeiNiuMusicP2PCore $VERSION" --notes "$notes" --latest
