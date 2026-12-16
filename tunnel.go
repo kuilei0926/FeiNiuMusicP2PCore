@@ -364,6 +364,10 @@ func diagnosticMessage(stage string, detail any) string {
 		return fmt.Sprintf("协调服务器 %s，STUN %s", text("server"), text("stunServer"))
 	case "stun":
 		return fmt.Sprintf("公网映射 %s，本地 UDP 端口 %s", text("mapped"), text("localPort"))
+	case "assisted_addrs_fallback":
+		return fmt.Sprintf("网卡枚举受限，已通过默认路由获取本地候选：%s", text("addrs"))
+	case "assisted_addrs_unavailable":
+		return fmt.Sprintf("无法获取本地辅助地址：%s", text("error"))
 	case "quic":
 		return fmt.Sprintf("协调通道已建立：%s（%s）", text("remote"), text("alpn"))
 	case "login":

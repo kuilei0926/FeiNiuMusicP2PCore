@@ -153,11 +153,10 @@ type options struct {
 	insecure, precheck      bool
 }
 
-const preferredUDPPort = 5666
+const preferredPunchUDPPort = 5666
 
 func listenPunchUDP(preferredPort int) (*net.UDPConn, error) {
-	preferredAddr := &net.UDPAddr{IP: net.IPv4zero, Port: preferredPort}
-	conn, preferredErr := net.ListenUDP("udp4", preferredAddr)
+	conn, preferredErr := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero, Port: preferredPort})
 	if preferredErr == nil {
 		return conn, nil
 	}
@@ -216,7 +215,7 @@ func run(o options, r *report) error {
 		if stunServer == "" {
 			return errors.New("visit/info did not supply a STUN server")
 		}
-		udp, err = listenPunchUDP(preferredUDPPort)
+		udp, err = listenPunchUDP(preferredPunchUDPPort)
 		if err != nil {
 			return err
 		}
@@ -228,11 +227,23 @@ func run(o options, r *report) error {
 		localPort := udp.LocalAddr().(*net.UDPAddr).Port
 		assisted, err = assistedAddrs(localPort)
 		if err != nil {
-			// Android may deny unprivileged netlink route/interface inspection.
-			// Assisted LAN addresses are optional; the STUN mapped endpoint and
-			// server-coordinated candidates still support the normal punch flow.
-			r.add("assisted_addrs_unavailable", map[string]any{"error": err.Error()})
-			assisted = nil
+			// Android denies netlink interface dumps to ordinary apps. Ask the
+			// kernel for the outgoing source address instead of dropping LAN
+			// candidates: peers on the same LAN need that endpoint to reply.
+			fallback, fallbackErr := routedAssistedAddrs(localPort, stunServer, server)
+			if fallbackErr == nil {
+				assisted = fallback
+				r.add("assisted_addrs_fallback", map[string]any{
+					"error": err.Error(),
+					"addrs": assisted,
+				})
+			} else {
+				r.add("assisted_addrs_unavailable", map[string]any{
+					"error":    err.Error(),
+					"fallback": fallbackErr.Error(),
+				})
+				assisted = nil
+			}
 		}
 		r.add("stun", map[string]any{"mapped": mapped, "localPort": localPort, "assisted": assisted, "socketKeptOpen": true})
 	}
