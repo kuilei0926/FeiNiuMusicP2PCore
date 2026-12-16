@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       version:
@@ -117,6 +119,7 @@ jobs:
             dist/manifests/ios.json
 
   release:
+    if: github.event_name != 'pull_request'
     needs: [android, desktop, ios]
     runs-on: ubuntu-latest
     steps:
@@ -134,13 +137,18 @@ jobs:
           find . -maxdepth 1 -type f ! -name SHA256SUMS ! -name 'FeiNiuMusicP2PCore-*.zip' -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS
           zip -q -r "FeiNiuMusicP2PCore-${VERSION}-all.zip" . -x 'FeiNiuMusicP2PCore-*.zip'
           cat SHA256SUMS
-      - name: Publish latest GitHub release
+      - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          gh release create "$VERSION" publish-assets/* \
-            --repo "${{ github.repository }}" \
-            --target "${{ github.sha }}" \
-            --title "FeiNiuMusicP2PCore $VERSION" \
-            --notes "Automated build from ${{ github.sha }}. Android, iOS, Windows, Linux and macOS artifacts are included. Download the -all.zip bundle for the complete artifact set." \
-            $(if [[ "$VERSION" == *-* ]]; then echo --prerelease; else echo --latest; fi)
+          set -euo pipefail
+          notes="Automated build from ${{ github.sha }}. Android, iOS, Windows, Linux and macOS artifacts are included. Download the -all.zip bundle for the complete artifact set."
+          if gh release view "$VERSION" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$VERSION" publish-assets/* --repo "${{ github.repository }}" --clobber
+            gh release edit "$VERSION" --repo "${{ github.repository }}" --title "FeiNiuMusicP2PCore $VERSION" --notes "$notes"
+          elif [[ "$VERSION" == *-* ]]; then
+            gh release create "$VERSION" publish-assets/* --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "FeiNiuMusicP2PCore $VERSION" --notes "$notes" --prerelease
+          else
+            gh release create "$VERSION" publish-assets/* --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "FeiNiuMusicP2PCore $VERSION" --notes "$notes" --latest
+          fi

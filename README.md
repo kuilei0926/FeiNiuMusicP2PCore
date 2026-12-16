@@ -15,7 +15,7 @@ This repository contains the shared Go implementation of FeiNiuMusic's FN direct
 - Go 1.27.1, as used by this checkout.
 - Android builds need the Android SDK and NDK. The build tool installs its pinned gomobile and gobind tools in .tools/bin when missing.
 - iOS builds need macOS and Xcode command line tools.
-- Desktop targets: Windows, Linux, and macOS, on amd64 or arm64.
+- Desktop targets: Windows amd64/arm64, Linux amd64/arm64/arm, and macOS amd64/arm64.
 
 ## Build artifacts
 
@@ -62,7 +62,7 @@ Build each target here when the shared Go source changes, then export the corres
 ## Version and release rules
 
 - Stable releases use semantic version tags: vMAJOR.MINOR.PATCH (for example, v1.2.3). Create and push the tag to publish a stable GitHub Release.
-- Every push to main publishes a development prerelease named v0.1.0-dev.<run number>; it never replaces a stable tag.
+- Every push to main publishes a development prerelease named v0.1.0-dev.<run number>; pull requests run verification/build jobs but do not publish releases.
 - Manual workflow runs may provide an explicit semantic version. A version containing a hyphen is published as a prerelease.
 - All platforms are built in the same workflow and attached to the same release. iOS is no longer a separate follow-up release operation.
 - Release asset names are flat and architecture-explicit. Android AARs: fnp2p-android-arm64-v8a.aar, fnp2p-android-armeabi-v7a.aar, fnp2p-android-x86_64.aar; iOS: fnp2p-ios.xcframework.zip; desktop helpers: fnp2p-{windows,linux,darwin}-{amd64,arm64,arm} (Windows uses .exe; only Linux publishes 32-bit ARM).
