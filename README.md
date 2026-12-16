@@ -260,59 +260,73 @@ go run ./tools/build -target ios
 
 默认输出到 \`dist/ios/Fnp2p.xcframework\`。
 
-## 版本与发布
+## 获取与集成
 
-发布分为自动 CI 测试版和手动正式版。发布工作流位于 \`.github/workflows/release.yml\`。
+普通应用开发者无需手动编译核心，也无需触发 GitHub Actions。直接从 [GitHub Releases](https://github.com/kuilei0926/FeiNiuMusicP2PCore/releases) 下载构建产物，或在 FeiNiuMusic 项目根目录运行自动获取脚本。
 
-### main 自动发布测试版
+### 选择哪个版本
 
-每次向 \`main\` 推送提交（包括合并 Pull Request）后，工作流会：
+- **正式使用**：选择 Releases 页面标记为 **Latest** 的正式版本。
+- **测试最新开发代码**：选择标记为 **Pre-release** 的测试版本。测试版用于验证，不保证稳定性。
+- 普通用户不需要手动创建 Git Tag，也不需要运行本仓库的发布工作流。正式版发布由项目维护者负责。
 
-1. 执行 \`go test ./...\`。
-2. 构建 Android、iOS、Windows、Linux 和 macOS 产物。
-3. 所有构建成功后创建 GitHub Release。
-4. 将 Release 标记为 **Pre-release**。
+### 手动下载后放到哪里
 
-测试版使用自动生成的版本号，例如 \`v0.1.0-dev.123\`，末尾数字为 GitHub Actions run number。测试版用于验证最新代码，不代表正式稳定版本。
+下载 Release 附件后，按下表放入 FeiNiuMusic 项目的对应位置。请保持文件名一致；iOS 附件需要先解压 ZIP，得到完整的 XCFramework 目录。
 
-### 手动发布正式版
+| 平台 / 架构 | Release 附件 | FeiNiuMusic 项目存放路径 |
+| --- | --- | --- |
+| Android arm64-v8a | `fnp2p-android-arm64-v8a.aar` | `native/p2p/fnp2p-android-arm64-v8a.aar` |
+| Android armeabi-v7a | `fnp2p-android-armeabi-v7a.aar` | `native/p2p/fnp2p-android-armeabi-v7a.aar` |
+| Android x86_64 | `fnp2p-android-x86_64.aar` | `native/p2p/fnp2p-android-x86_64.aar` |
+| iOS | `fnp2p-ios.xcframework.zip` | 解压到 `native/p2p/Fnp2p.xcframework/` |
+| Windows amd64 | `fnp2p-windows-amd64.exe` | `native/p2p/fnp2p-windows-amd64.exe` |
+| Windows arm64 | `fnp2p-windows-arm64.exe` | `native/p2p/fnp2p-windows-arm64.exe` |
+| Linux amd64 | `fnp2p-linux-amd64` | `native/p2p/fnp2p-linux-amd64` |
+| Linux arm64 | `fnp2p-linux-arm64` | `native/p2p/fnp2p-linux-arm64` |
+| macOS amd64 | `fnp2p-darwin-amd64` | `native/p2p/fnp2p-darwin-amd64` |
+| macOS arm64 | `fnp2p-darwin-arm64` | `native/p2p/fnp2p-darwin-arm64` |
 
-正式版只能通过 GitHub Actions 手动触发，不会因推送代码或创建 Git Tag 自动发布：
+以上均为相对于 FeiNiuMusic 项目根目录的路径。目录不存在时请自行创建。不要再放入旧版的 `android/`、`apple/` 或 `bin/<平台>/` 子目录。
 
-1. 打开仓库的 **Actions** 页面。
-2. 选择 **Build and release P2P artifacts** 工作流。
-3. 点击 **Run workflow**，通常选择 \`main\` 分支。
-4. 在 \`version\` 输入框填写正式版本号，例如 \`v1.2.3\`。
-5. 启动工作流，等待测试和所有平台构建完成。
-6. 构建成功后自动创建 Release，并标记为 **Latest**。
+Release 页面还会提供：
 
-正式版本号必须符合 \`vMAJOR.MINOR.PATCH\`，例如 \`v1.0.0\`、\`v1.2.3\`。不接受 \`-dev\`、\`-beta\`、\`-rc\` 等预发布后缀。版本号格式错误或对应 Release 已存在时，工作流会终止；不会覆盖已有版本。
+- `SHA256SUMS)：各构建产物的 SHA-256 校验值。
+- 平台构建清单 JSON：记录构建版本、目标平台和文件哈希等信息。
+- `FeiNiuMusicP2PCore-<版本号>-all.zip)：包含本次 Release 全部平台构建产物的总压缩包。
 
-### Pull Request 验证
+如需校验手动下载的文件，可在下载目录执行：
 
-面向 \`main\` 的 Pull Request 会执行测试和多平台构建，但不会创建 Release。合并到 \`main\` 后，才会触发自动测试版发布。
+```bash
+sha256sum -c SHA256SUMS
+```
 
-### Release 文件
+### 通过 FeiNiuMusic 自动获取
 
-每个 Release 会提供独立平台附件、SHA-256 校验文件、构建清单，以及包含全部附件的总压缩包：
+FeiNiuMusic 已集成自动下载脚本。在 FeiNiuMusic 项目根目录执行对应命令即可；脚本会自动选择正式版 Release 中对应平台和架构的附件，校验 SHA-256，并放到上表所列路径。
 
-| 类型 | 文件名 |
-| --- | --- |
-| Android | \`fnp2p-android-arm64-v8a.aar\`、\`fnp2p-android-armeabi-v7a.aar\`、\`fnp2p-android-x86_64.aar\` |
-| iOS | \`fnp2p-ios.xcframework.zip\` |
-| Windows | \`fnp2p-windows-amd64.exe\`、\`fnp2p-windows-arm64.exe\` |
-| Linux | \`fnp2p-linux-amd64\`、\`fnp2p-linux-arm64\`、\`fnp2p-linux-arm\` |
-| macOS | \`fnp2p-darwin-amd64\`、\`fnp2p-darwin-arm64\` |
-| 校验文件 | \`SHA256SUMS\` |
-| 构建清单 | 各平台 JSON manifest |
-| 全平台总包 | \`FeiNiuMusicP2PCore-<版本号>-all.zip\` |
+```bash
+# Android：默认 arm64-v8a
+dart run tool/fetch_p2p_core.dart --target android --arch arm64
 
-下载地址：<https://github.com/kuilei0926/FeiNiuMusicP2PCore/releases>
+# Android：armeabi-v7a
+dart run tool/fetch_p2p_core.dart --target android --arch arm
 
-- 验证最新开发构建：选择标记为 **Pre-release** 的版本。
-- 正式使用：选择标记为 **Latest** 的版本。
-- 单个平台集成优先下载对应附件；需要归档全部平台文件时下载 \`-all.zip\`。
-- 下载后使用 \`SHA256SUMS\` 校验文件完整性。
+# Android：x86_64
+dart run tool/fetch_p2p_core.dart --target android --arch amd64
+
+# Windows / Linux / macOS
+dart run tool/fetch_p2p_core.dart --target windows --arch amd64
+dart run tool/fetch_p2p_core.dart --target linux --arch arm64
+dart run tool/fetch_p2p_core.dart --target macos --arch arm64
+
+# iOS
+dart run tool/fetch_p2p_core.dart --target ios
+```
+
+脚本下载的是 GitHub **Latest 正式版**，不会自动选择 Pre-release。脚本会将下载缓存和状态记录放在 `native/p2p/.cache/`；该目录不需要提交到 Git。若 GitHub 暂时不可访问，且目标文件已经存在，脚本会回退使用本地文件。
+
+Android 默认只使用 `arm64-v8a`。如需切换 ABI，请同时确认对应 AAR 已获取并按 FeiNiuMusic Android Gradle 配置设置 `p2pAndroidAbis`。多个独立 ABI 的 AAR 不会因为设置了多个 ABI 而自动合并。
 
 ## 仓库目录
 
