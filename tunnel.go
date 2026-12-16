@@ -34,6 +34,7 @@ type session struct {
 	ready             chan struct{}
 	once              sync.Once
 	fnID, url         string
+	listenAddress     string
 	mu                sync.Mutex
 	state             tunnelStatus
 	everConnected     bool
@@ -78,13 +79,20 @@ const (
 )
 
 func listenLoopbackProxy(preferredPort int) (net.Listener, error) {
-	preferredAddr := fmt.Sprintf("127.0.0.1:%d", preferredPort)
+	return listenProxy(preferredPort, "127.0.0.1")
+}
+
+func listenProxy(preferredPort int, listenAddress string) (net.Listener, error) {
+	if listenAddress != "127.0.0.1" && listenAddress != "0.0.0.0" {
+		return nil, fmt.Errorf("unsupported proxy listen address %q", listenAddress)
+	}
+	preferredAddr := net.JoinHostPort(listenAddress, fmt.Sprint(preferredPort))
 	listener, preferredErr := net.Listen("tcp4", preferredAddr)
 	if preferredErr == nil {
 		return listener, nil
 	}
-
-	listener, fallbackErr := net.Listen("tcp4", "127.0.0.1:0")
+	fallbackAddr := net.JoinHostPort(listenAddress, "0")
+	listener, fallbackErr := net.Listen("tcp4", fallbackAddr)
 	if fallbackErr != nil {
 		return nil, fmt.Errorf("bind %s failed (%v), and ephemeral fallback failed: %w", preferredAddr, preferredErr, fallbackErr)
 	}
@@ -95,24 +103,36 @@ func listenLoopbackProxy(preferredPort int) (net.Listener, error) {
 // local base URL. It prefers the official HTTP port and falls back to an
 // ephemeral port when that port is occupied. Reconnection preserves this URL.
 func (t *Tunnel) Start(fnID string) (string, error) {
+	return t.StartWithListenAddress(fnID, "127.0.0.1")
+}
+
+// StartWithListenAddress starts the proxy on loopback or all IPv4 interfaces.
+// The returned URL intentionally remains loopback for the local app's API client.
+func (t *Tunnel) StartWithListenAddress(fnID, listenAddress string) (string, error) {
+	if listenAddress == "" {
+		listenAddress = "127.0.0.1"
+	}
+	if listenAddress != "127.0.0.1" && listenAddress != "0.0.0.0" {
+		return "", fmt.Errorf("unsupported proxy listen address %q", listenAddress)
+	}
 	if !validFnID.MatchString(fnID) {
 		return "", errors.New("invalid FNID")
 	}
 	t.mu.Lock()
 	s := t.active
-	if s != nil && s.fnID != fnID {
+	if s != nil && (s.fnID != fnID || s.listenAddress != listenAddress) {
 		t.active = nil
 		s.stop()
 		s = nil
 	}
 	if s == nil {
-		listener, err := listenLoopbackProxy(localProxyPort)
+		listener, err := listenProxy(localProxyPort, listenAddress)
 		if err != nil {
 			t.mu.Unlock()
 			return "", err
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		s = &session{ctx: ctx, cancel: cancel, listener: listener, fnID: fnID, url: "http://" + listener.Addr().String(), done: make(chan struct{}), ready: make(chan struct{}), proxy: newTunnelProxy()}
+		s = &session{ctx: ctx, cancel: cancel, listener: listener, fnID: fnID, listenAddress: listenAddress, url: "http://127.0.0.1:" + fmt.Sprint(listener.Addr().(*net.TCPAddr).Port), done: make(chan struct{}), ready: make(chan struct{}), proxy: newTunnelProxy()}
 		s.state = tunnelStatus{Stage: "connecting", URL: s.url}
 		s.server = &http.Server{Handler: s.proxy.handler(), ReadHeaderTimeout: 15 * time.Second}
 		t.active = s
