@@ -141,3 +141,48 @@ func assistedAddrs(port int) ([]string, error) {
 	}
 	return out, nil
 }
+
+// routedAssistedAddrs discovers the local IPv4 source address without
+// enumerating interfaces. Android denies netlink interface dumps to normal
+// applications, but connecting an unbound UDP socket still lets the kernel
+// select the source address for the default route without sending any packet.
+func routedAssistedAddrs(port int, targets ...string) ([]string, error) {
+	if port < 1 || port > 65535 {
+		return nil, fmt.Errorf("invalid local UDP port %d", port)
+	}
+	seen := map[string]bool{}
+	var out []string
+	var lastErr error
+	for _, target := range targets {
+		if target == "" {
+			continue
+		}
+		remote, err := net.ResolveUDPAddr("udp4", target)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		conn, err := net.DialUDP("udp4", nil, remote)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		local := conn.LocalAddr().(*net.UDPAddr).IP
+		_ = conn.Close()
+		if local == nil || local.IsLoopback() || local.IsLinkLocalUnicast() || local.IsUnspecified() {
+			continue
+		}
+		addr := net.JoinHostPort(local.String(), strconv.Itoa(port))
+		if !seen[addr] {
+			seen[addr] = true
+			out = append(out, addr)
+		}
+	}
+	if len(out) > 0 {
+		return out, nil
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, errors.New("no routed local IPv4 address")
+}

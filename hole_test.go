@@ -21,3 +21,10 @@ func TestSIDDatagramEncoding(t *testing.T) {
 		t.Fatalf("type=%d body=%x err=%v", typ, got, err)
 	}
 }
+
+func TestPunchSkipsIPv6CandidatesOnIPv4Socket(t *testing.T) {
+	_, err := punch(nil, "sid", "key", "salt", []string{"[2001:db8::1]:3478"}, nil, 0, 0, &report{})
+	if err == nil || err.Error() != "no UDP candidates" {
+		t.Fatalf("err=%v, want no UDP candidates", err)
+	}
+}

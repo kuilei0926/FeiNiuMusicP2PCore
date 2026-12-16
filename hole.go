@@ -100,6 +100,11 @@ func punch(udp *net.UDPConn, sid, key, salt string, targets, endpoints []string,
 		if strings.HasPrefix(target, "feature:") || strings.HasPrefix(target, "classify:") {
 			continue
 		}
+		if strings.HasPrefix(target, "[") {
+			// The punch socket is IPv4; skip IPv6 candidates instead of
+			// reporting an expected address-family mismatch as a send failure.
+			continue
+		}
 		if target == "" || seen[target] {
 			continue
 		}
@@ -188,6 +193,9 @@ func punch(udp *net.UDPConn, sid, key, salt string, targets, endpoints []string,
 				remotes = append(remotes, from)
 			}
 			for _, addr := range c.Endpoints {
+				if strings.HasPrefix(addr, "[") {
+					continue
+				}
 				if !seen[addr] {
 					if remote, err := net.ResolveUDPAddr("udp4", addr); err == nil {
 						seen[addr] = true
