@@ -58,6 +58,15 @@ jobs:
           go run ./tools/build -target android -android-abis arm64 -sdk "$sdk" -ndk "$sdk/ndk/28.2.13676358" -out dist/release/fnp2p-android-arm64-v8a.aar
           go run ./tools/build -target android -android-abis arm -sdk "$sdk" -ndk "$sdk/ndk/28.2.13676358" -out dist/release/fnp2p-android-armeabi-v7a.aar
           go run ./tools/build -target android -android-abis amd64 -sdk "$sdk" -ndk "$sdk/ndk/28.2.13676358" -out dist/release/fnp2p-android-x86_64.aar
+          # 通用 AAR：只包含一份 gomobile Java API，同时携带三个 ABI 的 JNI 库，
+          # 避免在播放器工程中同时依赖三个独立 AAR 时出现重复 Java 类。
+          go run ./tools/build -target android -android-abis arm,arm64,amd64 -sdk "$sdk" -ndk "$sdk/ndk/28.2.13676358" -out dist/release/fnp2p-android-universal.aar
+          for abi in armeabi-v7a arm64-v8a x86_64; do
+            unzip -Z1 dist/release/fnp2p-android-universal.aar | grep -Fxq "jni/$abi/libgojni.so" || {
+              echo "Universal AAR is missing JNI library for $abi" >&2
+              exit 1
+            }
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: android
