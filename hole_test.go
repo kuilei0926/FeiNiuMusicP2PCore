@@ -1,0 +1,23 @@
+package fnp2p
+
+import (
+	"bytes"
+	"testing"
+)
+
+func TestSIDDatagramEncoding(t *testing.T) {
+	body := append(stringField(1, "transaction"), stringField(2, "sid")...)
+	body = append(body, stringField(4, "00000000")...)
+	packet, err := sidPacket(body, "auth-key", "trim-connect-client")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := decodeDatagram(packet, "auth-key", "trim-connect-client")
+	if err != nil {
+		t.Fatal(err)
+	}
+	typ, got, err := readFrame(bytes.NewReader(plain))
+	if err != nil || typ != 17 || !bytes.Equal(got, body) {
+		t.Fatalf("type=%d body=%x err=%v", typ, got, err)
+	}
+}
