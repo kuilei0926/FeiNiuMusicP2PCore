@@ -23,7 +23,7 @@ func main() {
 	output := flag.String("out", "", "output file/directory")
 	app := flag.String("app", "", "optional FeiNiuMusic root to install the built artifact")
 	goos := flag.String("os", runtime.GOOS, "desktop OS: windows, linux, darwin")
-	goarch := flag.String("arch", runtime.GOARCH, "desktop architecture: amd64, arm64")
+	goarch := flag.String("arch", runtime.GOARCH, "desktop architecture: amd64, arm64, arm")
 	sdk := flag.String("sdk", "", "Android SDK directory")
 	ndk := flag.String("ndk", "", "Android NDK directory")
 	androidABIs := flag.String("android-abis", "arm64", "comma-separated Android ABIs: arm64, arm, amd64")
@@ -36,8 +36,12 @@ func main() {
 	if *target != "desktop" && *target != "android" && *target != "ios" {
 		check(fmt.Errorf("unknown target %q", *target))
 	}
-	if *target == "desktop" && ((*goos != "windows" && *goos != "linux" && *goos != "darwin") || (*goarch != "amd64" && *goarch != "arm64")) {
-		check(fmt.Errorf("unsupported desktop platform %s/%s", *goos, *goarch))
+	if *target == "desktop" {
+		validOS := *goos == "windows" || *goos == "linux" || *goos == "darwin"
+		validArch := *goarch == "amd64" || *goarch == "arm64" || (*goos == "linux" && *goarch == "arm")
+		if !validOS || !validArch {
+			check(fmt.Errorf("unsupported desktop platform %s/%s", *goos, *goarch))
+		}
 	}
 	var normalizedABIs []string
 	if *target == "android" {
@@ -74,8 +78,6 @@ func main() {
 			out = filepath.Join(root, "dist", "android-"+strings.Join(normalizedABIs, "-"), "fnp2p.aar")
 		case "ios":
 			out = filepath.Join(root, "dist/ios/Fnp2p.xcframework")
-		default:
-			check(fmt.Errorf("unknown target %q", *target))
 		}
 	}
 	out, err = filepath.Abs(out)
@@ -232,8 +234,13 @@ func writeManifest(root, artifact, target, goos, goarch, androidABIs string) err
 	if err != nil {
 		return err
 	}
+	version := os.Getenv("FNP2P_VERSION")
+	if version == "" {
+		version = "dev"
+	}
 	data := map[string]any{
-		"core": "FeiNiuMusicP2PCore", "version": "0.1.0",
+		"core": "FeiNiuMusicP2PCore", "version": version,
+		"git_commit": os.Getenv("GITHUB_SHA"),
 		"target": target, "go_version": runtime.Version(),
 		"source_sha256": hex.EncodeToString(sourceHash.Sum(nil)), "files_sha256": files,
 	}

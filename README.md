@@ -59,17 +59,24 @@ FeiNiuMusic consumes these outputs:
 
 Build each target here when the shared Go source changes, then export the corresponding artifact to the app. iOS compilation cannot run on Windows and needs a macOS build host.
 
-## Artifact distribution
+## Version and release rules
 
-The app repository ignores every compiled P2P artifact. The files installed by `-app` are local build inputs for the current checkout, not files to commit. Keep the app's Git history free of AARs, executables, and XCFrameworks.
+- Stable releases use semantic version tags: vMAJOR.MINOR.PATCH (for example, v1.2.3). Create and push the tag to publish a stable GitHub Release.
+- Every push to main publishes a development prerelease named v0.1.0-dev.<run number>; it never replaces a stable tag.
+- Manual workflow runs may provide an explicit semantic version. A version containing a hyphen is published as a prerelease.
+- All platforms are built in the same workflow and attached to the same release. iOS is no longer a separate follow-up release operation.
+- Release asset names are flat and architecture-explicit. Android AARs: fnp2p-android-arm64-v8a.aar, fnp2p-android-armeabi-v7a.aar, fnp2p-android-x86_64.aar; iOS: fnp2p-ios.xcframework.zip; desktop helpers: fnp2p-{windows,linux,darwin}-{amd64,arm64,arm} (Windows uses .exe; only Linux publishes 32-bit ARM).
+- Each release also contains platform manifests, SHA256SUMS, and one complete archive named FeiNiuMusicP2PCore-<version>-all.zip. The archive contains all individual artifacts and manifests in a flat layout. Individual assets remain separately downloadable from the Release page.
+- Manifests record the release version, source commit, Go version, source hash, and artifact file hashes.
 
-Every push to `main` runs `.github/workflows/release.yml` and publishes a versioned Release (`v0.1.<run number>`, or an explicit version for manual dispatch). This fast path builds the three per-ABI Android AARs and all six desktop helpers on Linux, then puts them together with `SHA256SUMS` and an Android+desktop zip on one Release page.
+Create a stable release:
 
-iOS uses `.github/workflows/ios-release.yml` because gomobile requires macOS and Xcode. Run that workflow manually with the existing release version when iOS changes. After the macOS build finishes, it appends `fnp2p-ios.xcframework.zip`, refreshes `SHA256SUMS`, and adds `FeiNiuMusicP2PCore-<version>-all.zip` with the complete set to the same release. Android and desktop releases no longer wait in the macOS queue.
+~~~sh
+git tag v1.2.3
+git push origin v1.2.3
+~~~
 
-Release assets use flat, predictable names: `fnp2p-android-{arm64-v8a,armeabi-v7a,x86_64}.aar`, `fnp2p-ios.xcframework.zip`, and `fnp2p-{windows,linux,darwin}-{amd64,arm64}` with an `.exe` suffix on Windows. The app's `tool/fetch_p2p_core.dart` queries `/releases/latest`, verifies SHA-256 against the release checksums, and installs only the artifact needed by the current platform and ABI. Local copies are cached and ignored by Git. Android, Windows, Linux, macOS, and iOS build hooks invoke this fetch automatically.
-
-The app therefore consumes the latest successful core release without storing binaries in Git. Each shipped app bundle contains only the helper or framework for its own platform. Updates to the Go core stay independent from updates to the Flutter app.
+The app's tool/fetch_p2p_core.dart can continue to query /releases/latest, verify SHA-256 against SHA256SUMS, and install only the artifact needed by the current platform and ABI. Development prereleases are not marked as the latest stable release.
 
 ## Bounded connection behavior
 
