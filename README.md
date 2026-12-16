@@ -265,23 +265,51 @@ go run ./tools/build -target ios -app /path/to/FeiNiuMusic
 
 ## 版本与发布
 
-项目使用语义化版本号（Semantic Versioning）：
+项目将发布流程明确分为 **CI 测试版** 和 **手动正式版**，两者互不混用。
 
-- **正式版**：使用 `v主版本.次版本.修订版本`，例如 `v1.2.3`。
-- **开发预览版**：推送到 `main` 后由 CI 自动生成带运行编号的预发布版本。
-- **手动发布**：可通过 GitHub Actions 的手动运行入口指定版本号；带连字符的版本号会作为预发布版。
-- **Pull Request**：执行测试和构建验证，不发布 Release。
+### CI 自动发布测试版
 
-创建并推送正式版本标签：
+每次向 `main` 分支推送代码（包括合并 Pull Request）后，GitHub Actions 会：
 
-```bash
-git tag v1.2.3
-git push origin v1.2.3
+1. 执行 Go 单元测试。
+2. 并行构建 Android、iOS、Windows、Linux、macOS 全平台产物。
+3. 所有平台构建成功后，自动创建一个测试版 GitHub Release。
+4. Release 标记为 **Pre-release**，不会成为 Latest 正式版本。
+
+测试版使用自动生成的版本号，例如：
+
+```text
+v0.1.0-dev.123
 ```
+
+其中末尾数字为 GitHub Actions 的运行编号。测试版用于验证最新代码和各平台构建产物，不代表正式稳定版本。
+
+### 手动发布正式版
+
+正式版不会因推送代码或创建 Git Tag 而自动发布，必须由维护者手动触发：
+
+1. 打开仓库 GitHub Actions 页面。
+2. 选择 **Build and release P2P artifacts** 工作流。
+3. 点击 **Run workflow**，选择需要发布的分支（通常为 `main`）。
+4. 在 `version` 输入框中填写正式版本号，例如 `v1.2.3`。
+5. 点击运行，等待测试及全部平台构建完成。
+6. 构建全部成功后，Actions 自动创建正式版 GitHub Release，并标记为 **Latest**。
+
+正式版本号必须符合 `vMAJOR.MINOR.PATCH` 格式，例如：
+
+- `v1.0.0`
+- `v1.2.3`
+- `v2.0.0`
+
+正式版不允许使用 `-dev`、`-beta`、`-rc` 等预发布后缀。版本号不符合格式时，发布流程会终止。已存在的版本号也会拒绝重复发布，避免覆盖已经发布的正式资产。
+
+### Pull Request 验证
+
+Pull Request 面向 `main` 创建或更新时，会执行测试和多平台构建验证，但不会创建 GitHub Release。只有合并到 `main` 后，才会触发 CI 测试版发布。
 
 ### Release 下载内容
 
-每次完整发布会将各平台产物作为独立附件平铺在 GitHub Release 页面，同时提供一个包含全部文件的总压缩包。
+测试版和正式版使用相同的产物结构：各平台文件作为独立附件平铺在 GitHub Release 页面，同时提供一个包含全部文件的总压缩包。
 
 | 类型 | 文件示例 |
 | --- | --- |
@@ -297,7 +325,10 @@ git push origin v1.2.3
 
 下载入口：<https://github.com/kuilei0926/FeiNiuMusicP2PCore/releases>
 
-建议集成时优先下载当前平台和 ABI 对应的独立文件；需要离线归档或一次性获取所有平台文件时，再下载 `-all.zip`。下载后可使用 `SHA256SUMS` 校验文件完整性。
+- 测试最新代码：选择标记为 **Pre-release** 的版本。
+- 正式使用：选择标记为 **Latest** 的正式版本。
+- 集成时优先下载当前平台和 ABI 对应的独立文件；离线归档或需要一次性获取全部平台文件时，可下载 `-all.zip`。
+- 下载后可使用 `SHA256SUMS` 校验文件完整性。
 
 ## 连接超时与重连策略
 
