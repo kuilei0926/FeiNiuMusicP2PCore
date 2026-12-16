@@ -34,9 +34,9 @@ jobs:
           set -euo pipefail
           rm -rf release-assets
           gh release download "$VERSION" --repo "${{ github.repository }}" --dir release-assets
+          rm -f release-assets/SHA256SUMS release-assets/*.zip
           cp dist/release/fnp2p-ios.xcframework.zip release-assets/
           cp dist/manifests/ios.json release-assets/
-          rm -f release-assets/SHA256SUMS release-assets/*.zip
           cd release-assets
           find . -maxdepth 1 -type f -exec shasum -a 256 {} \; \
             | awk '{name=$2; sub(/^\.\//,"",name); print $1 "  " name}' \
