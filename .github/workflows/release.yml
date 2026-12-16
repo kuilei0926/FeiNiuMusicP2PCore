@@ -3,6 +3,7 @@ name: Build and release P2P artifacts
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       version:
@@ -18,10 +19,23 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  VERSION: ${{ github.event.inputs.version || format('v0.1.{0}', github.run_number) }}
+  VERSION: ${{ inputs.version || (github.ref_type == 'tag' && github.ref_name) || format('v0.1.0-dev.{0}', github.run_number) }}
+  FNP2P_VERSION: ${{ inputs.version || (github.ref_type == 'tag' && github.ref_name) || format('v0.1.0-dev.{0}', github.run_number) }}
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.1'
+          cache: true
+      - name: Run Go tests
+        run: go test ./...
+
   android:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -52,6 +66,7 @@ jobs:
             dist/manifests/android_*.json
 
   desktop:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -63,7 +78,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for spec in windows:amd64 windows:arm64 linux:amd64 linux:arm64 darwin:amd64 darwin:arm64; do
+          for spec in windows:amd64 windows:arm64 linux:amd64 linux:arm64 linux:arm darwin:amd64 darwin:arm64; do
             os="${spec%%:*}"
             arch="${spec##*:}"
             ext=""
@@ -78,8 +93,31 @@ jobs:
             dist/release/fnp2p-*
             dist/manifests/desktop_*.json
 
+  ios:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.1'
+          cache: true
+      - name: Build iOS XCFramework
+        run: |
+          set -euo pipefail
+          mkdir -p dist/release
+          go run ./tools/build -target ios -out dist/release/Fnp2p.xcframework
+          ditto -c -k --keepParent dist/release/Fnp2p.xcframework dist/release/fnp2p-ios.xcframework.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          if-no-files-found: error
+          path: |
+            dist/release/fnp2p-ios.xcframework.zip
+            dist/manifests/ios.json
+
   release:
-    needs: [android, desktop]
+    needs: [android, desktop, ios]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -94,7 +132,7 @@ jobs:
           find release-assets -type f -exec cp {} publish-assets/ \;
           cd publish-assets
           find . -maxdepth 1 -type f ! -name SHA256SUMS ! -name 'FeiNiuMusicP2PCore-*.zip' -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS
-          zip -q -r "FeiNiuMusicP2PCore-${VERSION}-android-desktop.zip" . -x 'FeiNiuMusicP2PCore-*.zip'
+          zip -q -r "FeiNiuMusicP2PCore-${VERSION}-all.zip" . -x 'FeiNiuMusicP2PCore-*.zip'
           cat SHA256SUMS
       - name: Publish latest GitHub release
         env:
@@ -104,5 +142,5 @@ jobs:
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "FeiNiuMusicP2PCore $VERSION" \
-            --notes "Automated build from ${{ github.sha }}. Android and desktop artifacts are in this release. iOS is built separately on macOS when needed and added to this same versioned release." \
-            --latest
+            --notes "Automated build from ${{ github.sha }}. Android, iOS, Windows, Linux and macOS artifacts are included. Download the -all.zip bundle for the complete artifact set." \
+            $(if [[ "$VERSION" == *-* ]]; then echo --prerelease; else echo --latest; fi)
