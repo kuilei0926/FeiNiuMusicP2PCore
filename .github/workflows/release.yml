@@ -90,7 +90,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cd release-assets
+          mkdir publish-assets
+          find release-assets -type f -exec cp {} publish-assets/ \;
+          cd publish-assets
           find . -maxdepth 1 -type f ! -name SHA256SUMS ! -name 'FeiNiuMusicP2PCore-*.zip' -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS
           zip -q -r "FeiNiuMusicP2PCore-${VERSION}-android-desktop.zip" . -x 'FeiNiuMusicP2PCore-*.zip'
           cat SHA256SUMS
@@ -98,7 +100,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$VERSION" release-assets/* \
+          gh release create "$VERSION" publish-assets/* \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "FeiNiuMusicP2PCore $VERSION" \
