@@ -63,7 +63,9 @@ Build each target here when the shared Go source changes, then export the corres
 
 The app repository ignores every compiled P2P artifact. The files installed by `-app` are local build inputs for the current checkout, not files to commit. Keep the app's Git history free of AARs, executables, and XCFrameworks.
 
-Every push to `main` runs `.github/workflows/release.yml`. GitHub Actions builds Android, iOS, and all six desktop helpers, adds the SHA-256 manifests, and publishes every file to one Release page. The same page also has `FeiNiuMusicP2PCore-<version>-all.zip`, containing the complete artifact set and `SHA256SUMS`, for one-step developer downloads.
+Every push to `main` runs `.github/workflows/release.yml` and publishes a versioned Release (`v0.1.<run number>`, or an explicit version for manual dispatch). This fast path builds the three per-ABI Android AARs and all six desktop helpers on Linux, then puts them together with `SHA256SUMS` and an Android+desktop zip on one Release page.
+
+iOS uses `.github/workflows/ios-release.yml` because gomobile requires macOS and Xcode. Run that workflow manually with the existing release version when iOS changes. After the macOS build finishes, it appends `fnp2p-ios.xcframework.zip`, refreshes `SHA256SUMS`, and adds `FeiNiuMusicP2PCore-<version>-all.zip` with the complete set to the same release. Android and desktop releases no longer wait in the macOS queue.
 
 Release assets use flat, predictable names: `fnp2p-android-{arm64-v8a,armeabi-v7a,x86_64}.aar`, `fnp2p-ios.xcframework.zip`, and `fnp2p-{windows,linux,darwin}-{amd64,arm64}` with an `.exe` suffix on Windows. The app's `tool/fetch_p2p_core.dart` queries `/releases/latest`, verifies SHA-256 against the release checksums, and installs only the artifact needed by the current platform and ABI. Local copies are cached and ignored by Git. Android, Windows, Linux, macOS, and iOS build hooks invoke this fetch automatically.
 

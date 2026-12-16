@@ -1,0 +1,48 @@
+name: Add iOS framework to a release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Existing release version, for example v0.1.4"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.1'
+          cache: true
+      - name: Build iOS XCFramework on macOS
+        run: |
+          go run ./tools/build -target ios -out dist/release/Fnp2p.xcframework
+          ditto -c -k --keepParent dist/release/Fnp2p.xcframework dist/release/fnp2p-ios.xcframework.zip
+      - name: Append iOS artifact and refresh checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf release-assets
+          gh release download "$VERSION" --repo "${{ github.repository }}" --dir release-assets
+          cp dist/release/fnp2p-ios.xcframework.zip release-assets/
+          cp dist/manifests/ios.json release-assets/
+          rm -f release-assets/SHA256SUMS release-assets/*.zip
+          cd release-assets
+          find . -maxdepth 1 -type f -exec shasum -a 256 {} \; \
+            | awk '{name=$2; sub(/^\.\//,"",name); print $1 "  " name}' \
+            | sort -k2 > SHA256SUMS
+          zip -q -r "FeiNiuMusicP2PCore-${VERSION}-all.zip" . -x 'FeiNiuMusicP2PCore-*.zip'
+          gh release upload "$VERSION" SHA256SUMS fnp2p-ios.xcframework.zip ios.json "FeiNiuMusicP2PCore-${VERSION}-all.zip" \
+            --repo "${{ github.repository }}" --clobber
+          gh release edit "$VERSION" --repo "${{ github.repository }}" \
+            --notes "Automated build including Android, desktop, and iOS artifacts. Download FeiNiuMusicP2PCore-${VERSION}-all.zip for the complete set."
