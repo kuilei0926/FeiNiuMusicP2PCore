@@ -24,21 +24,22 @@ jobs:
         with:
           go-version: '1.27.1'
           cache: true
-      - uses: android-actions/setup-android@v3
-      - name: Build arm64 AAR
+      - name: Build per-ABI AARs
         shell: bash
         run: |
           sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "ndk;28.2.13676358" >/dev/null
-          go run ./tools/build -target android -sdk "$sdk" -ndk "$sdk/ndk/28.2.13676358" -out dist/release/fnp2p-android-arm64-v8a.aar
+          go run ./tools/build -target android -android-abis arm64 -sdk "$sdk" -ndk "$sdk/ndk/28.2.13676358" -out dist/release/fnp2p-android-arm64-v8a.aar
+          go run ./tools/build -target android -android-abis arm -sdk "$sdk" -ndk "$sdk/ndk/28.2.13676358" -out dist/release/fnp2p-android-armeabi-v7a.aar
+          go run ./tools/build -target android -android-abis amd64 -sdk "$sdk" -ndk "$sdk/ndk/28.2.13676358" -out dist/release/fnp2p-android-x86_64.aar
       - uses: actions/upload-artifact@v4
         with:
           name: android
           if-no-files-found: error
           path: |
-            dist/release/fnp2p-android-arm64-v8a.aar
-            dist/manifests/android_arm64.json
+            dist/release/fnp2p-android-*.aar
+            dist/manifests/android_*.json
 
   desktop:
     runs-on: ubuntu-latest

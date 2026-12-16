@@ -36,7 +36,7 @@ Build the iOS XCFramework on macOS:
 go run ./tools/build -target ios -app /path/to/FeiNiuMusic
 ~~~
 
-Android defaults to arm64 only. This is the compact build used by the app and avoids placing three Go runtimes in one APK. To support another Android architecture, opt into it explicitly and provide the same ABI list to the app build:
+Local Android builds default to arm64 only. Release CI builds one compact AAR for each Android ABI instead of placing all runtimes in one APK. To build another ABI locally:
 
 ~~~powershell
 # 32-bit ARM devices (armeabi-v7a)
@@ -47,7 +47,7 @@ go run ./tools/build -target android -android-abis amd64 -sdk C:\Android\Sdk -nd
 go run ./tools/build -target android -android-abis arm,arm64,amd64 -sdk C:\Android\Sdk -ndk C:\Android\Sdk\ndk\<version> -app C:\path\to\FeiNiuMusic
 ~~~
 
-The app defaults to `arm64-v8a`. For an optional unsplit ABI build set `p2pAndroidAbis=armeabi-v7a` or `p2pAndroidAbis=arm64-v8a,x86_64` in `android/gradle.properties` after exporting an AAR that contains those libraries. A universal AAR is larger because it contains one Go runtime per ABI. `flutter build apk --split-per-abi` remains supported: its APK for each ABI contains only that ABI's libraries, and P2P is available only in splits whose ABI is present in the exported AAR.
+The app defaults to `arm64-v8a`, which covers modern Android phones. For a 32-bit ARM phone set `p2pAndroidAbis=armeabi-v7a` in `android/gradle.properties`; for an x86_64 emulator set `p2pAndroidAbis=x86_64`. The normal app build automatically downloads the matching AAR from the latest release. A multi-value universal ABI list skips automatic download and requires manually exporting a universal AAR containing all listed ABIs. `flutter build apk --split-per-abi` remains supported; its arm64 split has P2P, while the optional architectures use the per-ABI app build above to get their matching compact core.
 
 FeiNiuMusic consumes these outputs:
 
@@ -65,7 +65,7 @@ The app repository ignores every compiled P2P artifact. The files installed by `
 
 Every push to `main` runs `.github/workflows/release.yml`. GitHub Actions builds Android, iOS, and all six desktop helpers, adds the SHA-256 manifests, and publishes every file to one Release page. The same page also has `FeiNiuMusicP2PCore-<version>-all.zip`, containing the complete artifact set and `SHA256SUMS`, for one-step developer downloads.
 
-Release assets use flat, predictable names: `fnp2p-android-arm64-v8a.aar`, `fnp2p-ios.xcframework.zip`, and `fnp2p-{windows,linux,darwin}-{amd64,arm64}` with an `.exe` suffix on Windows. The app's `tool/fetch_p2p_core.dart` queries `/releases/latest`, verifies SHA-256 against the release checksums, and installs only the artifact needed by the current platform. Local copies are cached and ignored by Git. Android, Windows, Linux, macOS, and iOS build hooks invoke this fetch automatically.
+Release assets use flat, predictable names: `fnp2p-android-{arm64-v8a,armeabi-v7a,x86_64}.aar`, `fnp2p-ios.xcframework.zip`, and `fnp2p-{windows,linux,darwin}-{amd64,arm64}` with an `.exe` suffix on Windows. The app's `tool/fetch_p2p_core.dart` queries `/releases/latest`, verifies SHA-256 against the release checksums, and installs only the artifact needed by the current platform and ABI. Local copies are cached and ignored by Git. Android, Windows, Linux, macOS, and iOS build hooks invoke this fetch automatically.
 
 The app therefore consumes the latest successful core release without storing binaries in Git. Each shipped app bundle contains only the helper or framework for its own platform. Updates to the Go core stay independent from updates to the Flutter app.
 
