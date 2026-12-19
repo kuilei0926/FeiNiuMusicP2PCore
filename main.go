@@ -129,13 +129,21 @@ func visitSecret(secret string) string {
 }
 
 func loginBody(token, runID string, ts int64) []byte {
+	return loginBodyWithIPv6(token, runID, ts, false)
+}
+
+func loginBodyWithIPv6(token, runID string, ts int64, includeIPv6 bool) []byte {
 	sig := md5hex("trim-connect-auth`" + legacyAuthToken(token) + "`" + strconv.FormatInt(ts, 10) + "`" + runID + "`")
 	var b []byte
 	for _, f := range [][]byte{stringField(1, "0.58.0"), stringField(3, runtime.GOOS), stringField(4, runtime.GOARCH), stringField(6, sig), uintField(7, uint64(ts)), stringField(8, runID)} {
 		b = append(b, f...)
 	}
 	// Login.metas is field 9; client_spec is field 10.
-	meta := append(stringField(1, "stun_include_ipv6"), stringField(2, "0")...)
+	include := "0"
+	if includeIPv6 {
+		include = "1"
+	}
+	meta := append(stringField(1, "stun_include_ipv6"), stringField(2, include)...)
 	return append(b, bytesField(9, meta)...)
 }
 
@@ -166,6 +174,38 @@ func listenPunchUDP(preferredPort int) (*net.UDPConn, error) {
 		return nil, fmt.Errorf("bind UDP port %d failed (%v), and ephemeral fallback failed: %w", preferredPort, preferredErr, fallbackErr)
 	}
 	return conn, nil
+}
+
+type punchSockets struct {
+	v4 *net.UDPConn
+	v6 *net.UDPConn
+}
+
+func (s *punchSockets) close() {
+	if s == nil {
+		return
+	}
+	if s.v6 != nil {
+		_ = s.v6.Close()
+	}
+	if s.v4 != nil {
+		_ = s.v4.Close()
+	}
+}
+
+func listenPunchSockets(preferredPort int) (*punchSockets, error) {
+	v4, err := listenPunchUDP(preferredPort)
+	if err != nil {
+		return nil, err
+	}
+	set := &punchSockets{v4: v4}
+	port := v4.LocalAddr().(*net.UDPAddr).Port
+	// IPv6 uses the same port as IPv4 so both families share one coordinated
+	// endpoint port. Platforms without IPv6 continue with IPv4.
+	if v6, v6Err := net.ListenUDP("udp6", &net.UDPAddr{IP: net.IPv6unspecified, Port: port}); v6Err == nil {
+		set.v6 = v6
+	}
+	return set, nil
 }
 
 func exchange(s quic.Stream, rw io.ReadWriter, typ int, body []byte, timeout time.Duration) (int, []byte, error) {
@@ -209,17 +249,23 @@ func run(o options, r *report) error {
 	r.add("visit/info", map[string]any{"server": server, "nasId": vi.Data.NasID, "stunServer": stunServer})
 
 	var udp *net.UDPConn
+	var udp6 *net.UDPConn
 	var mapped string
+	var localIPv6 string
 	var assisted []string
 	if (o.mode == "coordinate" || o.mode == "peer" || o.mode == "serve") && !o.precheck {
 		if stunServer == "" {
 			return errors.New("visit/info did not supply a STUN server")
 		}
-		udp, err = listenPunchUDP(preferredPunchUDPPort)
-		if err != nil {
-			return err
+		sockets, socketErr := listenPunchSockets(preferredPunchUDPPort)
+		if socketErr != nil {
+			return socketErr
 		}
-		defer udp.Close()
+		defer sockets.close()
+		udp, udp6 = sockets.v4, sockets.v6
+		if udp6 == nil {
+			r.add("ipv6_listen_unavailable", map[string]any{"error": "IPv6 UDP socket unavailable"})
+		}
 		mapped, err = binding(udp, stunServer, o.timeout)
 		if err != nil {
 			return fmt.Errorf("STUN: %w", err)
@@ -245,7 +291,20 @@ func run(o options, r *report) error {
 				assisted = nil
 			}
 		}
-		r.add("stun", map[string]any{"mapped": mapped, "localPort": localPort, "assisted": assisted, "socketKeptOpen": true})
+		if udp6 != nil {
+			ipv6Addrs, ipv6Err := assistedIPv6Addrs(localPort, publicIPv6RouteTargets...)
+			if len(ipv6Addrs) > 0 {
+				assisted = appendUnique(assisted, ipv6Addrs...)
+				localIPv6 = ipv6Addrs[0]
+				r.add("ipv6_listen", map[string]any{
+					"listenAddr6": udp6.LocalAddr().String(),
+					"assisted":    ipv6Addrs,
+				})
+			} else {
+				r.add("ipv6_local_unavailable", map[string]any{"error": fmt.Sprint(ipv6Err)})
+			}
+		}
+		r.add("stun", map[string]any{"mapped": mapped, "localPort": localPort, "assisted": assisted, "listenAddr6": localIPv6, "socketKeptOpen": true})
 	}
 
 	conn, err := quic.DialAddr(ctx, server, &tls.Config{MinVersion: tls.VersionTLS13, NextProtos: []string{"trimcon"}, InsecureSkipVerify: o.insecure}, &quic.Config{HandshakeIdleTimeout: o.timeout, MaxIdleTimeout: 60 * time.Second, KeepAlivePeriod: 5 * time.Second, EnableDatagrams: true})
@@ -266,7 +325,7 @@ func run(o options, r *report) error {
 		return err
 	}
 	runID := "p2pv2-" + time.Now().Format("20060102-1504") + "-" + id
-	typ, body, err := exchange(s, s, 1, loginBody(a.Token, runID, time.Now().Unix()), o.timeout)
+	typ, body, err := exchange(s, s, 1, loginBodyWithIPv6(a.Token, runID, time.Now().Unix(), udp6 != nil), o.timeout)
 	if err != nil {
 		return fmt.Errorf("login: %w", err)
 	}
@@ -386,7 +445,7 @@ func run(o options, r *report) error {
 					control["bodyBytes"] = len(f.data)
 					if control["event"] == "NatHoleNatProbeExecute" && udp != nil {
 						if payload, ok := value.(map[string]any); ok {
-							if err := answerNatProbe(rw, udp, payload, runID, mapped, assisted, o.timeout, r); err != nil {
+							if err := answerNatProbe(rw, udp, udp6, payload, runID, mapped, localIPv6, assisted, o.timeout, r); err != nil {
 								return fmt.Errorf("answer NAT probe: %w", err)
 							}
 						}
@@ -488,7 +547,36 @@ func run(o options, r *report) error {
 			ttl = o.punchTTL
 		}
 		endpoints := append([]string{mapped}, assisted...)
-		remote, err := punch(udp, textValue(fs, 2), holeKey, controlSalt(legacyAuthToken(a.Token)), targets, endpoints, ttl, o.timeout, r)
+		punchBudget := min(o.timeout, 10*time.Second)
+		attemptDeadline := time.Now().Add(punchBudget)
+		var remote *net.UDPAddr
+		var peerUDP *net.UDPConn
+		peerNetwork := ""
+		hasV4 := hasIPv4Candidate(targets)
+		if udp6 != nil && hasIPv6Candidate(targets) {
+			v6Timeout := min(4*time.Second, punchBudget)
+			remote, err = punch(udp6, "udp6", textValue(fs, 2), holeKey, controlSalt(legacyAuthToken(a.Token)), targets, endpoints, 0, v6Timeout, hasV4, r)
+			if err == nil {
+				peerUDP = udp6
+				peerNetwork = "udp6"
+			} else if hasV4 {
+				r.add("ipv6_fallback", map[string]any{"error": err.Error()})
+			}
+		}
+		if remote == nil && hasV4 {
+			remaining := time.Until(attemptDeadline)
+			if remaining < time.Second {
+				remaining = time.Second
+			}
+			remote, err = punch(udp, "udp4", textValue(fs, 2), holeKey, controlSalt(legacyAuthToken(a.Token)), targets, endpoints, ttl, remaining, false, r)
+			if err == nil {
+				peerUDP = udp
+				peerNetwork = "udp4"
+			}
+		}
+		if remote == nil && err == nil {
+			err = errors.New("no usable UDP candidates")
+		}
 		reportBody := stringField(1, textValue(fs, 2))
 		if err == nil {
 			reportBody = append(reportBody, uintField(2, 1)...)
@@ -500,13 +588,13 @@ func run(o options, r *report) error {
 		if err != nil {
 			return err
 		}
-		r.add("hole_ok", map[string]any{"local": udp.LocalAddr().String(), "remote": remote.String()})
-		peer, err := quic.Dial(ctx, udp, remote, &tls.Config{MinVersion: tls.VersionTLS13, NextProtos: []string{"trimcon"}, InsecureSkipVerify: true}, &quic.Config{HandshakeIdleTimeout: o.timeout, MaxIdleTimeout: 30 * time.Second, KeepAlivePeriod: 2 * time.Second, EnableDatagrams: true})
+		r.add("hole_ok", map[string]any{"local": peerUDP.LocalAddr().String(), "remote": remote.String(), "network": peerNetwork})
+		peer, err := quic.Dial(ctx, peerUDP, remote, &tls.Config{MinVersion: tls.VersionTLS13, NextProtos: []string{"trimcon"}, InsecureSkipVerify: true}, &quic.Config{HandshakeIdleTimeout: o.timeout, MaxIdleTimeout: 30 * time.Second, KeepAlivePeriod: 2 * time.Second, EnableDatagrams: true})
 		if err != nil {
 			return fmt.Errorf("peer QUIC: %w", err)
 		}
 		defer peer.CloseWithError(0, "probe complete")
-		r.add("peer_quic", map[string]any{"local": peer.LocalAddr().String(), "remote": peer.RemoteAddr().String(), "alpn": peer.ConnectionState().TLS.NegotiatedProtocol})
+		r.add("peer_quic", map[string]any{"local": peer.LocalAddr().String(), "remote": peer.RemoteAddr().String(), "alpn": peer.ConnectionState().TLS.NegotiatedProtocol, "network": peerNetwork})
 		dataStream, err := peer.OpenStreamSync(ctx)
 		if err != nil {
 			return err
@@ -536,7 +624,7 @@ func run(o options, r *report) error {
 				return errors.New("peer HTTP verification failed")
 			}
 			_ = s.SetDeadline(time.Time{})
-			controlErrors := keepControl(ctx, s, rw, mapped, assisted, udp.LocalAddr().String(), o.timeout, r)
+			controlErrors := keepControl(ctx, s, rw, runID, udp, udp6, mapped, localIPv6, assisted, o.timeout, r)
 			return o.onPeer(peer, controlErrors)
 		}
 	}

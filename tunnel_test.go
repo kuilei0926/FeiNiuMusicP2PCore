@@ -141,6 +141,22 @@ func TestListenPunchUDPFallsBackWhenPreferredPortIsOccupied(t *testing.T) {
 	}
 }
 
+func TestListenPunchSocketsShareIPv4AndIPv6Port(t *testing.T) {
+	sockets, err := listenPunchSockets(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sockets.close()
+	if sockets.v6 == nil {
+		t.Skip("IPv6 UDP unavailable in test environment")
+	}
+	port4 := sockets.v4.LocalAddr().(*net.UDPAddr).Port
+	port6 := sockets.v6.LocalAddr().(*net.UDPAddr).Port
+	if port4 != port6 {
+		t.Fatalf("IPv4 port=%d IPv6 port=%d, want same port", port4, port6)
+	}
+}
+
 func TestTunnelDiagnosticsKeepSafeConnectionDetails(t *testing.T) {
 	s := &session{}
 	s.recordEvent("control_msg", map[string]any{"bodyJSON": "secret-token"})
@@ -219,10 +235,11 @@ func TestLiveTunnel(t *testing.T) {
 	}
 }
 
-
 func TestListenProxyCanBindAllIPv4Interfaces(t *testing.T) {
 	listener, err := listenProxy(0, "0.0.0.0")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer listener.Close()
 	if !listener.Addr().(*net.TCPAddr).IP.Equal(net.IPv4zero) {
 		t.Fatalf("listener bound to %s, want all IPv4 interfaces", listener.Addr())
@@ -237,7 +254,9 @@ func TestListenProxyRejectsUnsupportedAddress(t *testing.T) {
 
 func TestListenLoopbackProxyRemainsLoopbackByDefault(t *testing.T) {
 	listener, err := listenLoopbackProxy(0)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer listener.Close()
 	if !listener.Addr().(*net.TCPAddr).IP.Equal(net.ParseIP("127.0.0.1")) {
 		t.Fatalf("listener bound to %s, want loopback", listener.Addr())

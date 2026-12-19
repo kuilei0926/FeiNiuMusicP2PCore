@@ -384,6 +384,14 @@ func diagnosticMessage(stage string, detail any) string {
 		return fmt.Sprintf("协调服务器 %s，STUN %s", text("server"), text("stunServer"))
 	case "stun":
 		return fmt.Sprintf("公网映射 %s，本地 UDP 端口 %s", text("mapped"), text("localPort"))
+	case "ipv6_listen":
+		return fmt.Sprintf("IPv6 已监听 %s；本机候选 %s", text("listenAddr6"), text("assisted"))
+	case "ipv6_listen_unavailable":
+		return fmt.Sprintf("IPv6 UDP 不可用：%s", text("error"))
+	case "ipv6_local_unavailable":
+		return fmt.Sprintf("未找到可用的公网 IPv6 地址：%s", text("error"))
+	case "ipv6_fallback":
+		return fmt.Sprintf("IPv6 打洞未成功，切换 IPv4：%s", text("error"))
 	case "assisted_addrs_fallback":
 		return fmt.Sprintf("网卡枚举受限，已通过默认路由获取本地候选：%s", text("addrs"))
 	case "assisted_addrs_unavailable":
@@ -404,9 +412,17 @@ func diagnosticMessage(stage string, detail any) string {
 	case "tnh1_receive":
 		return fmt.Sprintf("收到对端打洞握手：%s", text("remote"))
 	case "hole_ok":
-		return fmt.Sprintf("UDP 打洞成功：本地 %s，对端 %s", text("local"), text("remote"))
+		network := text("network")
+		if network == "" {
+			network = "udp4"
+		}
+		return fmt.Sprintf("UDP 打洞成功（%s）：本地 %s，对端 %s", network, text("local"), text("remote"))
 	case "peer_quic":
-		return fmt.Sprintf("P2P QUIC 直连已建立：%s", text("remote"))
+		network := text("network")
+		if network == "" {
+			network = "udp4"
+		}
+		return fmt.Sprintf("P2P QUIC 直连已建立（%s）：%s", network, text("remote"))
 	case "peer_http":
 		return fmt.Sprintf("NAS HTTP 验证完成：HTTP %s，响应 %s 字节", text("status"), text("bodyBytes"))
 	case "reconnecting":

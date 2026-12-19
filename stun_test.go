@@ -1,6 +1,8 @@
 package fnp2p
 
 import (
+	"bytes"
+	"encoding/json"
 	"net"
 	"strconv"
 	"testing"
@@ -36,5 +38,55 @@ func TestRoutedAssistedAddrsUsesDefaultRouteSource(t *testing.T) {
 	}
 	if port != strconv.Itoa(41234) {
 		t.Fatalf("port=%q, want 41234", port)
+	}
+}
+
+func TestNatProbeResultAdvertisesIPv6Listener(t *testing.T) {
+	var out bytes.Buffer
+	value := map[string]any{
+		"request_id":       "request",
+		"requester_run_id": "requester",
+		"target_run_id":    "target",
+	}
+	if err := writeNatProbeResult(
+		&out,
+		value,
+		[]string{"192.0.2.1:41234"},
+		[]string{"[2001:db8::1]:41234"},
+		"0.0.0.0:41234",
+		"[::]:41234",
+		"EasyNAT",
+		"BehaviorNoChange",
+		&report{},
+	); err != nil {
+		t.Fatal(err)
+	}
+	typ, body, err := readFrame(&out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if typ != 19 {
+		t.Fatalf("type=%d, want 19", typ)
+	}
+	fs, err := fields(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if textValue(fs, 1) != "NatHoleNatProbeResult" {
+		t.Fatalf("event=%q", textValue(fs, 1))
+	}
+	var payload map[string]any
+	for _, f := range fs {
+		if f.number == 2 && f.wire == 2 {
+			if err := json.Unmarshal(f.data, &payload); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if payload["listen_addr"] != "0.0.0.0:41234" || payload["listen_addr6"] != "[::]:41234" {
+		t.Fatalf("listener payload=%v", payload)
+	}
+	if got := payload["endpoints"].([]any); len(got) != 2 || got[1] != "[2001:db8::1]:41234" {
+		t.Fatalf("endpoints=%v", got)
 	}
 }

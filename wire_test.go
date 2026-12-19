@@ -231,6 +231,27 @@ func TestLoginDescriptorFields(t *testing.T) {
 	t.Fatal("missing metas field 9")
 }
 
+func TestLoginRequestsIPv6MetadataWhenEnabled(t *testing.T) {
+	fs, err := fields(loginBodyWithIPv6("0123456789abcdef0123456789abcdef", "unit-session", 1700000000, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range fs {
+		if f.number != 9 {
+			continue
+		}
+		nested, err := fields(f.data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if textValue(nested, 1) != "stun_include_ipv6" || textValue(nested, 2) != "1" {
+			t.Fatalf("metadata=%q:%q", textValue(nested, 1), textValue(nested, 2))
+		}
+		return
+	}
+	t.Fatal("missing metas field 9")
+}
+
 func TestCFBControlFraming(t *testing.T) {
 	token := "token-for-unit-test"
 	salt := "crypto"

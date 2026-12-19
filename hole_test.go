@@ -23,7 +23,14 @@ func TestSIDDatagramEncoding(t *testing.T) {
 }
 
 func TestPunchSkipsIPv6CandidatesOnIPv4Socket(t *testing.T) {
-	_, err := punch(nil, "sid", "key", "salt", []string{"[2001:db8::1]:3478"}, nil, 0, 0, &report{})
+	_, err := punch(nil, "udp4", "sid", "key", "salt", []string{"[2001:db8::1]:3478"}, nil, 0, 0, false, &report{})
+	if err == nil || err.Error() != "no UDP candidates" {
+		t.Fatalf("err=%v, want no UDP candidates", err)
+	}
+}
+
+func TestPunchSkipsIPv4CandidatesOnIPv6Socket(t *testing.T) {
+	_, err := punch(nil, "udp6", "sid", "key", "salt", []string{"192.0.2.1:3478"}, nil, 0, 0, false, &report{})
 	if err == nil || err.Error() != "no UDP candidates" {
 		t.Fatalf("err=%v, want no UDP candidates", err)
 	}

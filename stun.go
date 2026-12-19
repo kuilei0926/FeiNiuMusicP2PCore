@@ -13,6 +13,12 @@ import (
 
 var stunCookie = []byte{0x21, 0x12, 0xa4, 0x42}
 
+var publicIPv6RouteTargets = []string{
+	"[2400:3200::1]:53",
+	"[240e:1f:1::1]:53",
+	"[2001:4860:4860::8888]:53",
+}
+
 func parseBinding(b, tx []byte) (string, error) {
 	if len(tx) != 12 || len(b) < 20 || !bytes.Equal(b[4:8], stunCookie) || !bytes.Equal(b[8:20], tx) {
 		return "", errors.New("unrelated STUN packet")
@@ -185,4 +191,99 @@ func routedAssistedAddrs(port int, targets ...string) ([]string, error) {
 		return nil, lastErr
 	}
 	return nil, errors.New("no routed local IPv4 address")
+}
+
+// assistedIPv6Addrs prefers full interface enumeration, then falls back to an
+// unbound UDP6 route lookup on Android where netlink interface dumps are
+// denied. Public IPv6 addresses are globally reachable, so the same listener
+// port is both the local assisted candidate and the mapped endpoint.
+func assistedIPv6Addrs(port int, routeTargets ...string) ([]string, error) {
+	if port < 1 || port > 65535 {
+		return nil, fmt.Errorf("invalid local UDP port %d", port)
+	}
+	ifaces, err := net.Interfaces()
+	var out []string
+	if err == nil {
+		for _, ifc := range ifaces {
+			if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
+				continue
+			}
+			addrs, addrsErr := ifc.Addrs()
+			if addrsErr != nil {
+				continue
+			}
+			for _, addr := range addrs {
+				ipNet, ok := addr.(*net.IPNet)
+				if !ok {
+					continue
+				}
+				ip := ipNet.IP.To16()
+				if ip == nil || ip.To4() != nil || !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLinkLocalUnicast() {
+					continue
+				}
+				out = appendUnique(out, net.JoinHostPort(ip.String(), strconv.Itoa(port)))
+			}
+		}
+	}
+	if len(out) > 0 {
+		return out, nil
+	}
+	routed, routedErr := routedAssistedIPv6(port, routeTargets...)
+	if len(routed) > 0 {
+		return routed, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return nil, routedErr
+}
+
+func routedAssistedIPv6(port int, targets ...string) ([]string, error) {
+	if port < 1 || port > 65535 {
+		return nil, fmt.Errorf("invalid local UDP port %d", port)
+	}
+	var out []string
+	var lastErr error
+	for _, target := range targets {
+		if target == "" {
+			continue
+		}
+		remote, err := net.ResolveUDPAddr("udp6", target)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		conn, err := net.DialUDP("udp6", nil, remote)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		local := conn.LocalAddr().(*net.UDPAddr).IP
+		_ = conn.Close()
+		if local == nil || local.To4() != nil || !local.IsGlobalUnicast() || local.IsPrivate() || local.IsLinkLocalUnicast() {
+			continue
+		}
+		out = appendUnique(out, net.JoinHostPort(local.String(), strconv.Itoa(port)))
+	}
+	if len(out) > 0 {
+		return out, nil
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, errors.New("no routed global IPv6 address")
+}
+
+func appendUnique(values []string, additions ...string) []string {
+	seen := make(map[string]bool, len(values))
+	for _, value := range values {
+		seen[value] = true
+	}
+	for _, value := range additions {
+		if value != "" && !seen[value] {
+			seen[value] = true
+			values = append(values, value)
+		}
+	}
+	return values
 }

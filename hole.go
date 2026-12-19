@@ -76,7 +76,7 @@ func holeControlPacket(c holeControl, key, salt string) ([]byte, error) {
 	return append([]byte("TNH1"), encrypted...), nil
 }
 
-func punch(udp *net.UDPConn, sid, key, salt string, targets, endpoints []string, ttl int, timeout time.Duration, r *report) (*net.UDPAddr, error) {
+func punch(udp *net.UDPConn, network, sid, key, salt string, targets, endpoints []string, ttl int, timeout time.Duration, quietTimeout bool, r *report) (*net.UDPAddr, error) {
 	if sid == "" || key == "" {
 		return nil, errors.New("missing SID session credentials")
 	}
@@ -100,16 +100,15 @@ func punch(udp *net.UDPConn, sid, key, salt string, targets, endpoints []string,
 		if strings.HasPrefix(target, "feature:") || strings.HasPrefix(target, "classify:") {
 			continue
 		}
-		if strings.HasPrefix(target, "[") {
-			// The punch socket is IPv4; skip IPv6 candidates instead of
-			// reporting an expected address-family mismatch as a send failure.
+		isV6 := strings.HasPrefix(target, "[")
+		if (network == "udp6") != isV6 {
 			continue
 		}
 		if target == "" || seen[target] {
 			continue
 		}
 		seen[target] = true
-		remote, resolveErr := net.ResolveUDPAddr("udp4", target)
+		remote, resolveErr := net.ResolveUDPAddr(network, target)
 		if resolveErr != nil {
 			r.add("sid_send_error", map[string]any{"remote": target, "error": resolveErr.Error()})
 			continue
@@ -122,17 +121,24 @@ func punch(udp *net.UDPConn, sid, key, salt string, targets, endpoints []string,
 	deadline := time.Now().Add(timeout)
 	nextSend := time.Time{}
 	sends, received := 0, 0
-	ipConn := ipv4.NewConn(udp)
-	originalTTL, ttlErr := ipConn.TTL()
+	var ipConn *ipv4.Conn
+	var originalTTL int
+	var ttlErr error
+	if network == "udp4" {
+		ipConn = ipv4.NewConn(udp)
+		originalTTL, ttlErr = ipConn.TTL()
+	}
 	defer udp.SetReadDeadline(time.Time{})
 	buf := make([]byte, 64*1024)
 	for {
 		if time.Now().After(deadline) {
-			r.add("sid_timeout", map[string]any{"sends": sends, "received": received, "targets": len(remotes)})
+			if !quietTimeout {
+				r.add("sid_timeout", map[string]any{"sends": sends, "received": received, "targets": len(remotes), "network": network})
+			}
 			return nil, errors.New("SID receive timed out")
 		}
 		if !time.Now().Before(nextSend) {
-			if ttl > 0 && ttlErr == nil {
+			if network == "udp4" && ttl > 0 && ttlErr == nil {
 				_ = ipConn.SetTTL(ttl)
 			}
 			for _, remote := range remotes {
@@ -145,7 +151,7 @@ func punch(udp *net.UDPConn, sid, key, salt string, targets, endpoints []string,
 					}
 				}
 			}
-			if ttl > 0 && ttlErr == nil {
+			if network == "udp4" && ttl > 0 && ttlErr == nil {
 				_ = ipConn.SetTTL(originalTTL)
 			}
 			for _, remote := range remotes {
@@ -193,11 +199,11 @@ func punch(udp *net.UDPConn, sid, key, salt string, targets, endpoints []string,
 				remotes = append(remotes, from)
 			}
 			for _, addr := range c.Endpoints {
-				if strings.HasPrefix(addr, "[") {
+				if (network == "udp6") != strings.HasPrefix(addr, "[") {
 					continue
 				}
 				if !seen[addr] {
-					if remote, err := net.ResolveUDPAddr("udp4", addr); err == nil {
+					if remote, err := net.ResolveUDPAddr(network, addr); err == nil {
 						seen[addr] = true
 						remotes = append(remotes, remote)
 					}
@@ -248,4 +254,26 @@ func minTime(a, b time.Time) time.Time {
 		return a
 	}
 	return b
+}
+
+func hasIPv6Candidate(targets []string) bool {
+	for _, target := range targets {
+		if strings.HasPrefix(target, "feature:") || strings.HasPrefix(target, "classify:") {
+			continue
+		}
+		if strings.HasPrefix(target, "[") {
+			return true
+		}
+	}
+	return false
+}
+
+func hasIPv4Candidate(targets []string) bool {
+	for _, target := range targets {
+		if target == "" || strings.HasPrefix(target, "feature:") || strings.HasPrefix(target, "classify:") || strings.HasPrefix(target, "[") {
+			continue
+		}
+		return true
+	}
+	return false
 }

@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"time"
 
 	"github.com/quic-go/quic-go"
 )
 
-func keepControl(ctx context.Context, s quic.Stream, rw io.ReadWriter, mapped string, assisted []string, listenAddr string, timeout time.Duration, r *report) <-chan error {
+func keepControl(ctx context.Context, s quic.Stream, rw io.ReadWriter, runID string, udp, udp6 *net.UDPConn, mapped, mapped6 string, assisted []string, timeout time.Duration, r *report) <-chan error {
 	result := make(chan error, 1)
 	type frame struct {
 		kind int
@@ -93,7 +94,7 @@ func keepControl(ctx context.Context, s quic.Stream, rw io.ReadWriter, mapped st
 						}
 						if eventName == "NatHoleNatProbeExecute" {
 							_ = s.SetWriteDeadline(time.Now().Add(timeout))
-							if err := writeNatProbeResult(rw, payload, []string{mapped}, assisted, listenAddr, "EasyNAT", "BehaviorNoChange", r); err != nil {
+							if err := answerNatProbe(rw, udp, udp6, payload, runID, mapped, mapped6, assisted, timeout, r); err != nil {
 								fail(err)
 								return
 							}
